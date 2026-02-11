@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全向同步翻译 (Google Engine + Voice)</title>
+    <style>
+        /* ================= 核心配色变量 ================= */
+        :root {
+            --bg-color: #f0f2f5;
+            --text-color: #333;
+            --card-bg: #ffffff;
+            --card-shadow: rgba(0,0,0,0.05);
+            --border-color: #eee;
+            --input-text: #333;
+            --input-placeholder: #999;
+            --highlight: #4285f4;
+            --dot-bg: #ccc;
+            --btn-bg: #e4e6eb;
+            --btn-hover: #d8dadf;
+            --btn-icon: #333;
+            --speak-active: #4285f4;
+        }
+
+        /* 深色模式覆盖 */
+        [data-theme="dark"] {
+            --bg-color: #18191a;
+            --text-color: #e4e6eb;
+            --card-bg: #242526;
+            --card-shadow: rgba(0,0,0,0.4);
+            --border-color: #3e4042;
+            --input-text: #e4e6eb;
+            --input-placeholder: #b0b3b8;
+            --highlight: #6d9eeb;
+            --dot-bg: #555;
+            --btn-bg: #3a3b3c;
+            --btn-hover: #4e4f50;
+            --btn-icon: #e4e6eb;
+            --speak-active: #6d9eeb;
+        }
+
+        body {
+            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            padding: 20px;
+            margin: 0;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            max-width: 1600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .title-group { display: flex; align-items: center; gap: 15px; }
+        h1 { margin: 0; font-size: 24px; }
+
+        .actions-group { display: flex; gap: 10px; }
+        
+        .icon-btn {
+            background: var(--btn-bg);
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            color: var(--btn-icon);
+            transition: all 0.2s;
+        }
+        .icon-btn:hover { background-color: var(--btn-hover); transform: scale(1.05); }
+        .icon-btn:active { transform: scale(0.95); }
+
+        .tips { text-align: center; color: var(--input-placeholder); font-size: 14px; margin-bottom: 20px; }
+        
+        .grid { 
+            display: grid; 
+            grid-template-columns: repeat(4, 1fr); 
+            gap: 15px; 
+            height: calc(100vh - 140px);
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+        
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 4px 6px var(--card-shadow);
+            border: 2px solid transparent;
+            transition: background-color 0.3s, box-shadow 0.3s;
+            position: relative;
+        }
+
+        .card:focus-within {
+            border-color: var(--highlight);
+            box-shadow: 0 6px 12px rgba(66, 133, 244, 0.15);
+        }
+
+        .header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .flag { font-size: 24px; margin-right: 10px; }
+        .lang-name { font-weight: bold; flex-grow: 1; }
+        
+        .card-actions { display: flex; gap: 5px; }
+
+        .action-btn {
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            font-size: 18px;
+            color: var(--input-placeholder);
+            padding: 5px;
+            border-radius: 4px;
+            transition: all 0.2s;
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .action-btn:hover { background-color: var(--btn-bg); color: var(--text-color); }
+
+        .action-btn.speaking {
+            color: var(--speak-active);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); text-shadow: 0 0 0 rgba(66, 133, 244, 0.4); }
+            50% { transform: scale(1.1); text-shadow: 0 0 10px rgba(66, 133, 244, 0.4); }
+            100% { transform: scale(1); text-shadow: 0 0 0 rgba(66, 133, 244, 0); }
+        }
+
+        .status-dot { 
+            width: 8px; height: 8px; background: var(--dot-bg); border-radius: 50%; margin-left: 10px; 
+        }
+        .status-dot.active { background: #34a853; box-shadow: 0 0 5px #34a853; }
+        .status-dot.loading { background: #fbbc05; animation: blink 1s infinite; }
+
+        textarea {
+            flex: 1;
+            width: 100%;
+            border: none;
+            resize: none;
+            font-size: 16px;
+            line-height: 1.6;
+            outline: none;
+            color: var(--input-text);
+            background: transparent;
+        }
+        textarea::placeholder { color: var(--input-placeholder); }
+
+        @media (max-width: 768px) {
+            .grid { grid-template-columns: 1fr; height: auto; }
+            textarea { min-height: 150px; }
+            .top-bar { flex-direction: column; gap: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="top-bar">
+        <div class="title-group">
+            <h1>🌐 全向同步翻译</h1>
+        </div>
+        <div class="actions-group">
+            <button class="icon-btn" id="clearBtn" title="一键清空">🗑️</button>
+            <button class="icon-btn" id="themeBtn" title="切换模式">🌓</button>
+        </div>
+    </div>
+    
+    <div class="tips">在任意框输入，停止打字 1 秒后自动同步翻译到其他语言。</div>
+
+    <div class="grid">
+        <!-- 中文 -->
+        <div class="card" id="card-zh">
+            <div class="header">
+                <span class="flag">🇨🇳</span>
+                <span class="lang-name">中文</span>
+                <div class="card-actions">
+                    <button class="action-btn" onclick="handleSpeak('zh', 'zh-CN', this)" title="朗读">🔊</button>
+                    <button class="action-btn" onclick="copyText('zh', this)" title="复制">📋</button>
+                </div>
+                <div class="status-dot" id="dot-zh"></div>
+            </div>
+            <textarea id="zh" data-lang="zh-CN" placeholder="在此输入中文..."></textarea>
+        </div>
+
+        <!-- 英文 -->
+        <div class="card" id="card-en">
+            <div class="header">
+                <span class="flag">🇺🇸</span>
+                <span class="lang-name">English</span>
+                <div class="card-actions">
+                    <button class="action-btn" onclick="handleSpeak('en', 'en', this)" title="Read Aloud">🔊</button>
+                    <button class="action-btn" onclick="copyText('en', this)" title="Copy">📋</button>
+                </div>
+                <div class="status-dot" id="dot-en"></div>
+            </div>
+            <textarea id="en" data-lang="en" placeholder="Type English here..."></textarea>
+        </div>
+
+        <!-- 日文 -->
+        <div class="card" id="card-ja">
+            <div class="header">
+                <span class="flag">🇯🇵</span>
+                <span class="lang-name">日本語</span>
+                <div class="card-actions">
+                    <button class="action-btn" onclick="handleSpeak('ja', 'ja', this)" title="読み上げ">🔊</button>
+                    <button class="action-btn" onclick="copyText('ja', this)" title="コピー">📋</button>
+                </div>
+                <div class="status-dot" id="dot-ja"></div>
+            </div>
+            <textarea id="ja" data-lang="ja" placeholder="ここに日本語を入力..."></textarea>
+        </div>
+
+        <!-- 韩文 -->
+        <div class="card" id="card-ko">
+            <div class="header">
+                <span class="flag">🇰🇷</span>
+                <span class="lang-name">한국어</span>
+                <div class="card-actions">
+                    <button class="action-btn" onclick="handleSpeak('ko', 'ko', this)" title="소리내어 읽기">🔊</button>
+                    <button class="action-btn" onclick="copyText('ko', this)" title="복사">📋</button>
+                </div>
+                <div class="status-dot" id="dot-ko"></div>
+            </div>
+            <textarea id="ko" data-lang="ko" placeholder="여기에 한국어를 입력..."></textarea>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // CONFIG: 您的专属 Google Script URL
+        // ==========================================
+        const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycby38QcUEerJpLoypltLZwUFbq5eXwMZpZ7hX5AgAnxzJ6WwtnspBtSlH6nJfkqADw921w/exec"; 
+        
+        // --- 深色模式 ---
+        const themeBtn = document.getElementById('themeBtn');
+        const body = document.body;
+        const savedTheme = localStorage.getItem('theme');
+        const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (savedTheme === 'dark' || (!savedTheme && systemDark)) body.setAttribute('data-theme', 'dark');
+        themeBtn.addEventListener('click', () => {
+            const newTheme = body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            body.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+        });
+
+        // --- 清空与复制 ---
+        document.getElementById('clearBtn').addEventListener('click', () => {
+            document.querySelectorAll('textarea').forEach(el => el.value = '');
+            document.querySelectorAll('.status-dot').forEach(el => el.className = 'status-dot');
+            stopAudio();
+            document.getElementById('zh').focus();
+        });
+
+        async function copyText(elementId, btnElement) {
+            const text = document.getElementById(elementId).value;
+            if (!text) return;
+            try {
+                await navigator.clipboard.writeText(text);
+                const originalIcon = btnElement.innerText;
+                btnElement.innerText = '✅';
+                setTimeout(() => btnElement.innerText = originalIcon, 2000);
+            } catch (err) { console.error(err); }
+        }
+
+        // --- 智能双引擎朗读系统 ---
+        let currentAudio = null; // 用于 Google Audio 对象
+        let currentBtn = null;
+
+        function stopAudio() {
+            // 1. 停止 Google 音频
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio = null;
+            }
+            // 2. 停止 本地 TTS
+            window.speechSynthesis.cancel();
+            
+            // 重置按钮
+            if (currentBtn) {
+                currentBtn.classList.remove('speaking');
+                currentBtn.innerText = '🔊';
+                currentBtn = null;
+            }
+        }
+
+        function handleSpeak(elementId, langCode, btnElement) {
+            const text = document.getElementById(elementId).value.trim();
+            if (!text) return;
+
+            // 如果点击的是当前正在播放的按钮，则停止
+            if (currentBtn === btnElement) {
+                stopAudio();
+                return;
+            }
+
+            stopAudio(); // 停止其他播放
+            currentBtn = btnElement;
+            btnElement.classList.add('speaking');
+            btnElement.innerText = '⏹️';
+
+            // === 策略：先尝试 Google 接口，失败则回退到本地 ===
+            tryGoogleTTS(text, langCode, btnElement);
+        }
+
+        function tryGoogleTTS(text, lang, btn) {
+            // Google 隐藏接口
+            const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(text)}`;
+            
+            const audio = new Audio(url);
+            currentAudio = audio;
+
+            // 播放开始
+            const playPromise = audio.play();
+
+            if (playPromise !== undefined) {
+                playPromise.then(_ => {
+                    // 播放成功 (Google 接口可用)
+                    audio.onended = () => stopAudio();
+                })
+                .catch(error => {
+                    // 播放失败 (可能是网络问题或 Google 拒绝)
+                    console.warn("Google TTS blocked/failed, switching to local TTS.", error);
+                    fallbackToLocalTTS(text, lang, btn);
+                });
+            }
+        }
+
+        function fallbackToLocalTTS(text, lang, btn) {
+            currentAudio = null; // 清除 Google 音频对象
+            const utterance = new SpeechSynthesisUtterance(text);
+            
+            // 修正语言代码以匹配本地引擎
+            let localLang = lang;
+            if(lang === 'zh-CN') localLang = 'zh-CN';
+            if(lang === 'en') localLang = 'en-US';
+            if(lang === 'ja') localLang = 'ja-JP';
+            if(lang === 'ko') localLang = 'ko-KR';
+
+            utterance.lang = localLang;
+            utterance.rate = 1;
+
+            utterance.onend = () => stopAudio();
+            utterance.onerror = () => stopAudio();
+
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // --- 翻译逻辑 ---
+        let typingTimer;
+        const doneTypingInterval = 1000;
+        const inputs = document.querySelectorAll('textarea');
+        let isTranslating = false;
+
+        inputs.forEach(input => {
+            input.addEventListener('input', () => {
+                if (isTranslating) return;
+                clearTimeout(typingTimer);
+                const sourceId = input.id;
+                document.getElementById(`dot-${sourceId}`).classList.add('active');
+                typingTimer = setTimeout(() => performTranslation(sourceId), doneTypingInterval);
+            });
+        });
+
+        async function performTranslation(sourceId) {
+            const sourceInput = document.getElementById(sourceId);
+            const text = sourceInput.value.trim();
+            const sourceLang = sourceInput.getAttribute('data-lang');
+
+            document.querySelectorAll('.status-dot').forEach(dot => dot.className = 'status-dot');
+            if (!text) return;
+
+            document.querySelectorAll('.status-dot').forEach(dot => {
+                if (dot.id !== `dot-${sourceId}`) dot.classList.add('loading');
+            });
+
+            const targets = Array.from(inputs).filter(el => el.id !== sourceId);
+            const promises = targets.map(target => {
+                const targetLang = target.getAttribute('data-lang');
+                const url = `${GOOGLE_SCRIPT_URL}?q=${encodeURIComponent(text)}&target=${targetLang}&source=${sourceLang}`;
+                return fetch(url).then(res => res.text()).then(t => ({ id: target.id, text: t })).catch(() => ({ id: target.id, text: "Error" }));
+            });
+
+            try {
+                const results = await Promise.all(promises);
+                isTranslating = true;
+                results.forEach(res => document.getElementById(res.id).value = res.text);
+                setTimeout(() => isTranslating = false, 100);
+            } catch (e) { console.error(e); } 
+            finally { document.querySelectorAll('.status-dot').forEach(dot => dot.className = 'status-dot'); }
+        }
+    </script>
+</body>
+</html>
